@@ -32,6 +32,7 @@ public final class DatasetValidator {
     static final double ACTIVE_CHANGE_REVIEW_RATIO = 0.10;
 
     private static final int EXAMPLE_LIMIT = 5;
+    private static final String PAIR_SEPARATOR = "→";
 
     private final LocalDate guaranteedFrom;
     private final KnownCases knownCases;
@@ -50,9 +51,18 @@ public final class DatasetValidator {
 
     /** 이전 데이터와 비교까지 한다. {@code asOf}는 유효 행정동 수를 세는 기준일이다. */
     public ValidationReport validate(Dataset current, Dataset previous, LocalDate asOf) {
+        return validate(current, previous, asOf, Set.of());
+    }
+
+    /**
+     * {@code overriddenCodes}는 overrides에 있는 옛 코드다. 사람이 정답을 넣은 코드라 이전 변환이 바뀌거나 사라져도 의도한
+     * 정정으로 본다(틀린 자동 연결을 overrides로 고치는 경우).
+     */
+    public ValidationReport validate(
+            Dataset current, Dataset previous, LocalDate asOf, Set<String> overriddenCodes) {
         var issues = new Issues();
         checkBaseline(current, issues);
-        checkAgainstPrevious(current, previous, asOf, issues);
+        checkAgainstPrevious(current, previous, asOf, Set.copyOf(overriddenCodes), issues);
         return issues.toReport();
     }
 
@@ -145,13 +155,15 @@ public final class DatasetValidator {
         }
     }
 
-    private static void checkAgainstPrevious(Dataset current, Dataset previous, LocalDate asOf, Issues issues) {
+    private static void checkAgainstPrevious(
+            Dataset current, Dataset previous, LocalDate asOf, Set<String> overriddenCodes, Issues issues) {
         checkNoCodeLost("행정동", previous.adminDongs(), current.adminDongs(), AdminDong::code, issues);
         checkNoCodeLost("법정동", previous.legalDongs(), current.legalDongs(), LegalDong::code, issues);
         if (current.links().size() < previous.links().size()) {
             issues.errors.add("매핑 행 수가 줄었습니다: " + previous.links().size() + " → " + current.links().size());
         }
-        checkNoSuccessionLost(current, previous, issues);
+        checkNoSuccessionLost(current, previous, overriddenCodes, issues);
+        checkSettledRowsUnchanged(current, previous, issues);
         long before = countActive(previous.adminDongs(), asOf);
         long after = countActive(current.adminDongs(), asOf);
         if (before > 0 && Math.abs(after - before) > before * ACTIVE_CHANGE_REVIEW_RATIO) {
@@ -169,11 +181,16 @@ public final class DatasetValidator {
         }
     }
 
-    /** overrides 파일이 바뀌거나 빠져서 수동 변환이 사라지는 일을 막는다. 의도한 정정이면 이전 줄을 먼저 지운다. */
-    private static void checkNoSuccessionLost(Dataset current, Dataset previous, Issues issues) {
+    /**
+     * overrides 줄이 지워지거나 파이프라인 규칙이 바뀌어 변환이 사라지는 일을 막는다. overrides에 있는 코드는 사람이 정한 대로
+     * 바뀐 것이라 뺀다. 그 밖의 의도한 정정이면 data/v1/succession.tsv에서 이전 줄을 먼저 지운다.
+     */
+    private static void checkNoSuccessionLost(
+            Dataset current, Dataset previous, Set<String> overriddenCodes, Issues issues) {
         Set<String> currentPairs = pairsOf(current);
         List<String> lost = pairsOf(previous).stream()
                 .filter(pair -> !currentPairs.contains(pair))
+                .filter(pair -> !overriddenCodes.contains(pair.substring(0, pair.indexOf(PAIR_SEPARATOR))))
                 .sorted()
                 .toList();
         if (!lost.isEmpty()) {
@@ -183,7 +200,43 @@ public final class DatasetValidator {
     }
 
     private static Set<String> pairsOf(Dataset dataset) {
-        return dataset.successions().stream().map(s -> s.fromCode() + "→" + s.toCode()).collect(toSet());
+        return dataset.successions().stream().map(s -> s.fromCode() + PAIR_SEPARATOR + s.toCode()).collect(toSet());
+    }
+
+    /**
+     * 이미 확정된 값(시작일, 끝난 유효기간, 이름)이 바뀐 행은 원천 정정이거나 파싱 오류일 수 있어 사람이 본다. 열려 있던 행이
+     * 새로 말소되는 것은 평소 일이라 뺀다.
+     */
+    private static void checkSettledRowsUnchanged(Dataset current, Dataset previous, Issues issues) {
+        List<String> changed = new ArrayList<>(changedSettledRows(previous.adminDongs(), current.adminDongs(),
+                AdminDong::code, AdminDong::validity, a -> List.of(a.sido(), a.sigungu(), a.dong())));
+        changed.addAll(changedSettledRows(previous.legalDongs(), current.legalDongs(), LegalDong::code,
+                LegalDong::validity, l -> List.of(l.sido(), l.sigungu(), l.eupmyeondong(), l.ri())));
+        if (!changed.isEmpty()) {
+            issues.reviews.add("이미 확정된 행정동·법정동 행이 바뀌었습니다(시작일·끝난 유효기간·이름) " + changed.size()
+                    + "건, 예: " + examples(changed));
+        }
+    }
+
+    private static <T> List<String> changedSettledRows(List<T> previous, List<T> current, Function<T, String> code,
+            Function<T, Validity> validity, Function<T, List<String>> names) {
+        Map<String, T> before = previous.stream()
+                .collect(Collectors.toMap(code, Function.identity(), (first, duplicate) -> first));
+        List<String> changed = new ArrayList<>();
+        for (T row : current) {
+            T old = before.get(code.apply(row));
+            if (old == null) {
+                continue;
+            }
+            Validity was = validity.apply(old);
+            Validity now = validity.apply(row);
+            boolean settledEndChanged = was.toExclusive() != null && !was.toExclusive().equals(now.toExclusive());
+            if (!was.from().equals(now.from()) || settledEndChanged || !names.apply(old).equals(names.apply(row))) {
+                changed.add(code.apply(row));
+            }
+        }
+        changed.sort(null);
+        return changed;
     }
 
     private static <T> long countEmpty(List<T> rows, Function<T, Validity> validity) {

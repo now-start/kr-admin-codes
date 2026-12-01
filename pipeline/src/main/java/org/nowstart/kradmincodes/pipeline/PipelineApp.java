@@ -13,6 +13,8 @@ import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 import org.nowstart.kradmincodes.model.AdminDong;
 import org.nowstart.kradmincodes.model.SuccessionMethod;
 import org.nowstart.kradmincodes.pipeline.derive.DerivationResult;
@@ -84,9 +86,11 @@ public final class PipelineApp {
         Obtained obtained = obtain(options);
         JscodeArchive archive = new JscodeArchiveReader().read(obtained.zip());
         SourceInfo source = sourceInfo(obtained, archive);
-        Dataset dataset = toDataset(archive, OverrideLoader.load(options.overrides()));
+        List<SuccessionOverride> overrides = OverrideLoader.load(options.overrides());
+        Dataset dataset = toDataset(archive, overrides);
+        Set<String> overridden = overrides.stream().map(SuccessionOverride::fromCode).collect(Collectors.toSet());
 
-        ValidationReport report = validate(dataset, options.out(), archive.dataDate());
+        ValidationReport report = validate(dataset, options.out(), archive.dataDate(), overridden);
         report.warnings().forEach(warning -> LOG.log(WARNING, warning));
         report.reviews().forEach(review -> LOG.log(WARNING, "검토 필요: " + review));
         if (report.hasErrors()) {
@@ -156,10 +160,10 @@ public final class PipelineApp {
                 derived.unresolved());
     }
 
-    private static ValidationReport validate(Dataset dataset, Path out, LocalDate asOf) {
+    private static ValidationReport validate(Dataset dataset, Path out, LocalDate asOf, Set<String> overridden) {
         var validator = new DatasetValidator(DatasetValidator.GUARANTEED_FROM, KnownCases.DEFAULT);
         return TsvReader.read(out)
-                .map(previous -> validator.validate(dataset, previous, asOf))
+                .map(previous -> validator.validate(dataset, previous, asOf, overridden))
                 .orElseGet(() -> validator.validate(dataset));
     }
 

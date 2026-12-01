@@ -9,6 +9,7 @@ import static org.nowstart.kradmincodes.pipeline.TestRows.link;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.nowstart.kradmincodes.model.AdminDong;
 import org.nowstart.kradmincodes.model.Succession;
@@ -133,6 +134,37 @@ class DatasetValidatorTest {
         assertThat(report.errors()).anySatisfy(e -> assertThat(e).contains("행정동").contains("1111051500"));
         assertThat(report.errors()).anySatisfy(e -> assertThat(e).contains("법정동"));
         assertThat(report.errors()).anySatisfy(e -> assertThat(e).contains("매핑"));
+    }
+
+    @Test
+    void successionReplacedByOverrideIsNotLost() {
+        // 틀린 자동 연결을 overrides로 고치면 이전 연결이 사라지는 것은 의도한 정정이다
+        var wrong = new Succession("4772000000", "2772000000", date("2023-07-01"), SuccessionMethod.NAME_MATCH);
+        Dataset previous = new Dataset(clean().adminDongs(), clean().legalDongs(), clean().links(),
+                List.of(wrong), List.of());
+
+        ValidationReport report = validator.validate(clean(), previous, AS_OF, Set.of("4772000000"));
+
+        assertThat(report.errors()).isEmpty();
+    }
+
+    @Test
+    void changedClosedRowNeedsReviewButNewAbolitionDoesNot() {
+        Dataset previous = new Dataset(List.of(
+                admin("1111051500", "서울특별시", "종로구", "청운효자동", "2008-11-01", null),
+                admin("1111051400", "서울특별시", "종로구", "옛동", "1988-04-23", "2008-11-01")),
+                List.of(), List.of(), List.of(), List.of());
+        Dataset current = new Dataset(List.of(
+                // 열려 있던 행이 새로 말소되는 것은 평소 일이다
+                admin("1111051500", "서울특별시", "종로구", "청운효자동", "2008-11-01", "2026-12-01"),
+                // 이미 확정된 말소일이 바뀌면 원천 정정이나 파싱 오류일 수 있다
+                admin("1111051400", "서울특별시", "종로구", "옛동", "1988-04-23", "2009-01-01")),
+                List.of(), List.of(), List.of(), List.of());
+
+        ValidationReport report = validator.validate(current, previous, AS_OF);
+
+        assertThat(report.errors()).isEmpty();
+        assertThat(report.reviews()).singleElement().asString().contains("1111051400");
     }
 
     @Test

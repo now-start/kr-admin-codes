@@ -134,9 +134,21 @@ public final class SuccessionDeriver {
         List<AdminDong> candidates = createdSameDay.stream()
                 .filter(c -> c.level() == Level.EUPMYEONDONG && c.dong().equals(row.dong()))
                 .filter(c -> c.code().startsWith(sido) && !c.code().startsWith(district))
+                .filter(c -> sameCityIfBothKnown(row.sigungu(), c.sigungu()))
                 .filter(c -> newDistricts.contains(c.code().substring(0, ParentLinks.SIGUNGU_PREFIX)))
                 .toList();
         return candidates.size() == 1 ? Optional.of(candidates.get(0)) : Optional.empty();
+    }
+
+    /**
+     * 옛 구와 새 구가 둘 다 "시 구" 꼴(성남시 수정구)이면 같은 시여야 한다. 다른 시의 새 구에 같은 이름 동이 있어도 잇지 않게 한다.
+     * 한쪽이라도 시 이름이 없으면(광역시 자치구, 군 → 시 통합) 비교하지 않는다.
+     */
+    private static boolean sameCityIfBothKnown(String oldSigungu, String newSigungu) {
+        int oldSpace = oldSigungu.indexOf(' ');
+        int newSpace = newSigungu.indexOf(' ');
+        return oldSpace < 0 || newSpace < 0
+                || oldSigungu.substring(0, oldSpace).equals(newSigungu.substring(0, newSpace));
     }
 
     private static boolean sameNames(AdminDong a, AdminDong b) {
@@ -162,10 +174,19 @@ public final class SuccessionDeriver {
                 problems.add(override.fromCode() + ": effective_date " + override.effectiveDate()
                         + "가 말소일 " + abolishedOn + "과 다름");
             }
-            if (override.hasSuccessor() && !byCode.containsKey(override.toCode())) {
+            AdminDong to = override.hasSuccessor() ? byCode.get(override.toCode()) : null;
+            if (override.hasSuccessor() && to == null) {
                 problems.add(override.toCode() + ": 원천에 없는 to_code");
+            } else if (to != null && !to.validity().isValidOn(override.effectiveDate())) {
+                problems.add(override.toCode() + ": to_code가 effective_date " + override.effectiveDate() + "에 유효하지 않음");
             }
         }
+        overrides.stream().collect(groupingBy(SuccessionOverride::fromCode)).forEach((from, sameFrom) -> {
+            if (sameFrom.stream().anyMatch(SuccessionOverride::hasSuccessor)
+                    && sameFrom.stream().anyMatch(o -> !o.hasSuccessor())) {
+                problems.add(from + ": 후계 없음 줄과 후계 있는 줄이 섞여 있음");
+            }
+        });
         if (!problems.isEmpty()) {
             throw new PipelineException("overrides가 원천과 맞지 않습니다: " + problems);
         }

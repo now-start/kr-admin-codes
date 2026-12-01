@@ -149,6 +149,42 @@ class SuccessionDeriverTest {
     }
 
     @Test
+    void doesNotLinkByDongNameAcrossCities() {
+        // 가시의 구가 바뀌던 날 라시에도 새 구가 생겼다. 라시의 같은 이름 동으로 잇지 않는다
+        List<AdminDong> rows = List.of(
+                admin("4111100000", "경기도", "가시 나구", "", "1995-01-01", "2026-01-01"),
+                admin("4111200000", "경기도", "가시 다구", "", "2026-01-01", null),
+                admin("4122100000", "경기도", "라시 마구", "", "2026-01-01", null),
+                admin("4111151000", "경기도", "가시 나구", "중앙동", "1995-01-01", "2026-01-01"),
+                admin("4122151000", "경기도", "라시 마구", "중앙동", "2026-01-01", null));
+
+        DerivationResult result = deriver.derive(rows, List.of());
+
+        assertThat(result.successions()).isEmpty();
+        assertThat(result.unresolved()).extracting(Unresolved::code)
+                .containsExactlyInAnyOrder("4111100000", "4111151000");
+    }
+
+    @Test
+    void rejectsOverrideToCodeNotValidThatDayOrMixedWithNoSuccessor() {
+        List<AdminDong> rows = List.of(
+                admin("4772000000", "경상북도", "군위군", "", "1988-04-23", "2023-07-01"),
+                admin("2772000000", "대구광역시", "군위군", "", "2023-07-01", null),
+                admin("2771000000", "대구광역시", "달성군", "", "1988-04-23", "2020-01-01"));
+
+        assertThatThrownBy(() -> deriver.derive(rows, List.of(
+                new SuccessionOverride("4772000000", "2771000000", date("2023-07-01"), "이미 말소된 코드"))))
+                .isInstanceOf(PipelineException.class)
+                .hasMessageContaining("2771000000")
+                .hasMessageContaining("유효하지");
+        assertThatThrownBy(() -> deriver.derive(rows, List.of(
+                new SuccessionOverride("4772000000", "2772000000", date("2023-07-01"), "후계"),
+                new SuccessionOverride("4772000000", "", date("2023-07-01"), "후계 없음"))))
+                .isInstanceOf(PipelineException.class)
+                .hasMessageContaining("섞여");
+    }
+
+    @Test
     void reportsRenamesOnlyWithinGuaranteedRangeAndIgnoresEmptyRows() {
         List<AdminDong> rows = List.of(
                 admin("1123053600", "서울특별시", "동대문구", "용신동", "2009-01-01", "2025-07-01"),
