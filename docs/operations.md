@@ -18,7 +18,7 @@
 |---|---|---|
 | 접속 오류, 시간 초과, `게시글을 찾지 못했습니다` | 행안부 사이트 장애 또는 게시판 구조 변경 | 다음 날 자동으로 다시 돕니다. 계속되면 `./gradlew :pipeline:run --args="check-source"`로 재현하고 `MoisBoardParser`를 고칩니다 |
 | `검증 오류 N건` + 코드·변환·매핑이 사라졌다는 줄 | 원천이 깨졌거나 파싱이 틀림 | 원천 zip을 받아 직접 확인합니다. 원천 문제면 다음 게시를 기다리고, 원천이 맞으면 검증 규칙(`DatasetValidator`, `KnownCases`)을 고칩니다 |
-| `overrides가 원천과 맞지 않습니다` | 원천이 정정되어 overrides의 코드·날짜가 안 맞게 됨 | 메시지에 나온 행을 [3](#3-변환-채우기고치기-overrides)에 따라 고칩니다 |
+| `overrides가 원천과 맞지 않습니다` | 원천이 정정되어 overrides의 코드·날짜가 안 맞게 됨(새로 고친 overrides는 PR의 "overrides 검증"에서 먼저 걸립니다) | 메시지에 나온 행을 [3](#3-변환-채우기고치기-overrides)에 따라 고칩니다 |
 | `gh pr merge` 실패 | 머지 충돌 등 | 열려 있는 데이터 PR을 확인하고 직접 머지합니다(사람이 머지하면 Pages 배포는 자동) |
 
 고친 뒤 Actions → "행정동코드 수집" → Run workflow로 다시 돌리고 이슈를 닫습니다. 같은 데이터의 PR 브랜치가 남아 있으면 수집이 건너뛰므로, 닫은 PR의 브랜치(`data/<기준일>-<버전>`)는 지웁니다.
@@ -60,16 +60,20 @@ PR 본문의 "자동 머지하지 않았습니다" 아래에 이유가 있습니
 - `note`에는 근거(게시글 `nttId`, 문서 이름, 요약)를 적습니다. 문서에서 짝이 직접 나오지 않아 순서 등으로 판단했다면 그렇게 적습니다.
 - **자동 연결(`NAME_MATCH`)이 틀렸을 때**도 같은 `from_code`로 올바른 줄을 넣으면 됩니다. 그 코드는 자동 연결 대신 overrides만 씁니다.
 
-### 확인과 반영
+### 반영
+
+`overrides/successions.tsv`만 고쳐 PR을 올리면 됩니다.
+
+1. PR을 올리면 "overrides 검증" 워크플로가 행안부 원천으로 파이프라인을 실제로 돌립니다. overrides가 원천과 맞지 않으면 여기서 실패합니다. 통과하면 실행 요약(Summary)에 미해결 건수와 바뀔 데이터 파일이 나옵니다.
+2. 머지하면 수집 워크플로가 바로 돌아 데이터 PR을 만들고, 빌드·테스트를 통과하면 자동으로 머지·배포합니다. 몇 분 안에 Pages에, 최대 6시간 안에 실행 중인 SDK에 반영됩니다.
+3. 데이터 PR에서 채운 코드가 `unresolved-succession.tsv`에서 빠지고 `succession.tsv`에 `MANUAL`로 들어갔는지 봅니다.
+
+머지 전에 로컬에서 미리 보고 싶으면 아래를 돌립니다. 바뀐 `data/v1`을 PR에 같이 넣어도 되지만, 그사이 수집 PR이 먼저 머지돼 충돌이 나면 `data/v1` 변경을 빼고 overrides만 남기면 됩니다.
 
 ```bash
 ./gradlew :pipeline:run --args="build --from-mois"   # data/v1 다시 만들기
 ./gradlew build                                      # 테스트(SDK 내장 스냅샷 포함)
 ```
-
-- 채운 코드가 `data/v1/unresolved-succession.tsv`에서 빠지고 `succession.tsv`에 `MANUAL`로 들어갔는지 봅니다.
-- `overrides/`와 바뀐 `data/v1`을 함께 PR로 올립니다. 머지하면 Pages에 배포되고 SDK가 받아 갑니다.
-- 그사이 수집 PR이 먼저 머지돼 충돌이 나면 main을 받아 파이프라인을 다시 돌립니다.
 
 ## 4. 잘못된 데이터가 이미 배포됐을 때
 

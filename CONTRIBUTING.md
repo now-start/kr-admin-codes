@@ -18,14 +18,12 @@
    - 하나가 여러 개로 나뉘었으면 같은 `from_code`로 여러 줄을 넣습니다.
    - 시군구가 다른 시도로 옮겼다면 시군구 한 줄만 넣어도 그 아래 읍면동은 자동으로 이어집니다.
    - 통합·분동·흡수·출장소 폐지·구 개편처럼 유형별로 넣는 법과 근거 문서 찾는 법은 [운영 매뉴얼](docs/operations.md#3-변환-채우기고치기-overrides)에 있습니다.
-4. 파이프라인을 돌려 반영을 확인합니다. 해당 코드가 `unresolved-succession.tsv`에서 빠지고 `succession.tsv`에 `MANUAL`로 들어가야 합니다.
+4. `overrides/successions.tsv`를 PR로 올립니다. PR에 근거 게시글 주소를 적어 주세요. CI("overrides 검증")가 행안부 원천으로 파이프라인을 돌려, 원천과 맞지 않으면(없는 코드, 말소일과 다른 날짜) 실패합니다.
+5. 머지되면 수집 워크플로가 바로 데이터를 다시 만들어 배포합니다. 머지 전에 로컬에서 보고 싶으면 아래를 돌립니다. 해당 코드가 `unresolved-succession.tsv`에서 빠지고 `succession.tsv`에 `MANUAL`로 들어가야 합니다.
 
    ```bash
    ./gradlew :pipeline:run --args="build --from-mois"
    ```
-
-   overrides가 원천과 맞지 않으면(없는 코드, 말소일과 다른 날짜) 파이프라인이 멈춥니다.
-5. `overrides/`와 바뀐 `data/v1`을 함께 PR로 올립니다. PR에 근거 게시글 주소를 적어 주세요.
 
 ## 데이터 오류 제보
 
