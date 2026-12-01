@@ -28,6 +28,11 @@ import org.nowstart.kradmincodes.pipeline.PipelineException;
  * <p>시도 단위는 명칭 자체가 바뀌므로(강원도 → 강원특별자치도) 이름을 비교하지 않고, 말소일에 생긴 시도가 정확히 하나면 그리로
  * 잇는다. 여러 시도가 같은 날 하나로 합쳐지면(광주·전남 → 전남광주통합특별시) 각각 그리로 이어진다.
  *
+ * <p>구 자체가 말소되고 새 구가 생기면(인천 서구 → 서해구·검단구) 시군구명이 달라 위 규칙으로는 잇지 못한다. 그때는 같은
+ * 시도에서 말소일에 생긴 구 아래에, 같은 날 생긴 같은 이름의 읍면동이 정확히 하나면 그리로 잇는다. 이미 있던 구 아래의 같은
+ * 이름 읍면동은 다른 곳일 수 있어서 후보로 보지 않는다. 시는 그대로이고 일반구만 생긴 경우(부천시 → 원미구 등)는 동 경계도
+ * 다시 그어지는 일이 많아(광역동 중동 → 중동·중1동~중4동) 잇지 않는다. 구 자체의 연결과 이런 경우는 overrides로 넣는다.
+ *
  * <p>시도를 옮긴 경우(군위군 경북 → 대구)는 자동으로 잇지 않는다. 시군구 한 줄만 overrides로 넣으면 그 아래 읍면동은 상위
  * 연결을 따라 자동으로 이어진다. overrides는 원천과 맞아야 한다: from_code는 말소된 코드, effective_date는 그 말소일,
  * to_code는 원천에 있는 코드.
@@ -51,6 +56,10 @@ public final class SuccessionDeriver {
         Map<LocalDate, List<AdminDong>> createdOn = rows.stream()
                 .filter(row -> !row.validity().isEmpty())
                 .collect(groupingBy(row -> row.validity().from()));
+        Map<LocalDate, Set<String>> districtsAbolishedOn = rows.stream()
+                .filter(row -> row.level() == Level.SIGUNGU && isAbolished(row))
+                .collect(groupingBy(row -> row.validity().toExclusive(),
+                        Collectors.mapping(row -> row.code().substring(0, ParentLinks.SIGUNGU_PREFIX), toSet())));
 
         List<Succession> successions = new ArrayList<>();
         List<Unresolved> unresolved = new ArrayList<>();
@@ -58,7 +67,8 @@ public final class SuccessionDeriver {
             ParentLinks parents = ParentLinks.of(level, successions);
             for (AdminDong row : rows) {
                 if (row.level() == level && isAbolished(row)) {
-                    deriveRow(row, manual.get(row.code()), createdOn, parents, successions, unresolved);
+                    deriveRow(row, manual.get(row.code()), createdOn, districtsAbolishedOn, parents, successions,
+                            unresolved);
                 }
             }
         }
@@ -69,6 +79,7 @@ public final class SuccessionDeriver {
             AdminDong row,
             List<SuccessionOverride> rowOverrides,
             Map<LocalDate, List<AdminDong>> createdOn,
+            Map<LocalDate, Set<String>> districtsAbolishedOn,
             ParentLinks parents,
             List<Succession> successions,
             List<Unresolved> unresolved) {
@@ -80,14 +91,18 @@ public final class SuccessionDeriver {
             return;
         }
         LocalDate abolishedOn = row.validity().toExclusive();
-        findSuccessor(row, createdOn.getOrDefault(abolishedOn, List.of()), parents).ifPresentOrElse(
-                successor -> successions.add(
-                        new Succession(row.code(), successor.code(), abolishedOn, SuccessionMethod.NAME_MATCH)),
-                () -> {
-                    if (!abolishedOn.isBefore(guaranteedFrom)) {
-                        unresolved.add(Unresolved.of(row));
-                    }
-                });
+        List<AdminDong> createdSameDay = createdOn.getOrDefault(abolishedOn, List.of());
+        Set<String> abolishedDistricts = districtsAbolishedOn.getOrDefault(abolishedOn, Set.of());
+        findSuccessor(row, createdSameDay, parents)
+                .or(() -> findUnderNewDistrict(row, createdSameDay, abolishedDistricts))
+                .ifPresentOrElse(
+                        successor -> successions.add(
+                                new Succession(row.code(), successor.code(), abolishedOn, SuccessionMethod.NAME_MATCH)),
+                        () -> {
+                            if (!abolishedOn.isBefore(guaranteedFrom)) {
+                                unresolved.add(Unresolved.of(row));
+                            }
+                        });
     }
 
     private static Optional<AdminDong> findSuccessor(
@@ -101,6 +116,26 @@ public final class SuccessionDeriver {
         if (candidates.size() > 1) {
             candidates = candidates.stream().filter(c -> c.sido().equals(row.sido())).toList();
         }
+        return candidates.size() == 1 ? Optional.of(candidates.get(0)) : Optional.empty();
+    }
+
+    /** 속한 구가 그날 말소되어 동이 새 구 아래로 옮겨진 경우. 같은 시도, 같은 이름, 후보가 정확히 하나일 때만 잇는다. */
+    private static Optional<AdminDong> findUnderNewDistrict(
+            AdminDong row, List<AdminDong> createdSameDay, Set<String> abolishedDistricts) {
+        String district = row.code().substring(0, ParentLinks.SIGUNGU_PREFIX);
+        if (row.level() != Level.EUPMYEONDONG || !abolishedDistricts.contains(district)) {
+            return Optional.empty();
+        }
+        Set<String> newDistricts = createdSameDay.stream()
+                .filter(c -> c.level() == Level.SIGUNGU)
+                .map(c -> c.code().substring(0, ParentLinks.SIGUNGU_PREFIX))
+                .collect(toSet());
+        String sido = row.code().substring(0, ParentLinks.SIDO_PREFIX);
+        List<AdminDong> candidates = createdSameDay.stream()
+                .filter(c -> c.level() == Level.EUPMYEONDONG && c.dong().equals(row.dong()))
+                .filter(c -> c.code().startsWith(sido) && !c.code().startsWith(district))
+                .filter(c -> newDistricts.contains(c.code().substring(0, ParentLinks.SIGUNGU_PREFIX)))
+                .toList();
         return candidates.size() == 1 ? Optional.of(candidates.get(0)) : Optional.empty();
     }
 
