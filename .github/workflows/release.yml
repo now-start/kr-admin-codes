@@ -1,37 +1,65 @@
 name: Maven Central 배포
 
-# GitHub에서 Release를 발행(published)하면 돈다. 초안(draft)은 무시한다.
-# 태그 vX.Y.Z가 곧 배포 버전이다. Maven Central에 한 번 올라간 버전은 지우거나 덮어쓸 수 없다.
+# main에 gradle.properties의 version이 바뀐 커밋이 들어오면 돈다(수동 실행도 가능).
+# 버전이 -SNAPSHOT이거나 태그 v<version>이 이미 있으면 건너뛴다.
+# 배포가 성공한 뒤에만 태그와 Release를 만든다 → 실패하면 고쳐서 다시 머지하면 같은 버전으로 재시도된다.
+# Maven Central에 한 번 올라간 버전은 지우거나 덮어쓸 수 없다.
 on:
-  release:
-    types: [published]
+  push:
+    branches: [main]
+    paths: ["gradle.properties"]
+  workflow_dispatch:
 
 permissions:
-  contents: write # 만든 jar를 Release에 첨부
+  contents: write # 태그·Release 만들기
 
 concurrency:
   group: release
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release: ${{ steps.version.outputs.release }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # 태그까지 받아야 이미 배포한 버전인지 안다
+      - name: 배포할 버전인지 확인
+        id: version
+        run: |
+          version=$(sed -n 's/^version=//p' gradle.properties | tr -d '[:space:]')
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "gradle.properties의 version 형식이 X.Y.Z가 아닙니다: $version"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$version" == *-SNAPSHOT ]]; then
+            echo "SNAPSHOT 버전이라 배포하지 않습니다: $version"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          elif git rev-parse -q --verify "refs/tags/v$version" >/dev/null; then
+            echo "v$version 태그가 이미 있어 건너뜁니다"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          fi
+
   publish:
+    needs: check
+    if: needs.check.outputs.release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: maven-central
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
     steps:
       - uses: actions/checkout@v7
-
-      - name: 태그에서 버전 꺼내기
-        id: version
-        env:
-          TAG: ${{ github.event.release.tag_name }}
-        run: |
-          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
-            echo "태그 형식이 vX.Y.Z(예: v0.1.0, v0.2.0-rc.1)가 아닙니다: $TAG"
-            exit 1
-          fi
-          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
-
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -41,7 +69,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
 
       - name: 빌드·테스트
-        run: ./gradlew build -Pversion=${{ steps.version.outputs.version }}
+        run: ./gradlew build
 
       - name: Maven Central에 서명해서 배포
         env:
@@ -49,10 +77,11 @@ jobs:
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
           ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_KEY }}
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        run: ./gradlew publishAndReleaseToMavenCentral -Pversion=${{ steps.version.outputs.version }} --no-configuration-cache
+        run: ./gradlew publishAndReleaseToMavenCentral --no-configuration-cache
 
-      - name: jar를 Release에 첨부
+      - name: 태그와 Release 만들기 (jar 첨부, 릴리스 노트 자동 생성)
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" model/build/libs/*.jar sdk/build/libs/*.jar --clobber
+        run: |
+          gh release create "v$VERSION" model/build/libs/*.jar sdk/build/libs/*.jar \
+            --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes
