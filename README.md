@@ -1,6 +1,7 @@
 # kr-admin-codes
 
 [![CI](https://github.com/now-start/kr-admin-codes/actions/workflows/ci.yml/badge.svg)](https://github.com/now-start/kr-admin-codes/actions/workflows/ci.yml)
+[![Maven Central](https://img.shields.io/maven-central/v/io.github.now-start/kr-admin-codes-sdk)](https://central.sonatype.com/artifact/io.github.now-start/kr-admin-codes-sdk)
 
 대한민국 **행정동·법정동 코드**와 **변경 이력**을 매일 자동으로 정리해 공개하는 데이터셋과 Java SDK입니다.
 
@@ -14,12 +15,20 @@
 
 ### Java SDK
 
-> 첫 릴리스 전입니다. 배포되면 아래 좌표로 씁니다. 버전은 [Releases](https://github.com/now-start/kr-admin-codes/releases)를 보세요.
+아래 예시는 첫 릴리스 버전입니다. 최신 버전은 위 Maven Central 배지를 보세요. 변경 내용은 [Releases](https://github.com/now-start/kr-admin-codes/releases)에 있습니다.
 
 ```kotlin
 dependencies {
-    implementation("io.github.now-start:kr-admin-codes-sdk:<version>")
+    implementation("io.github.now-start:kr-admin-codes-sdk:0.1.0")
 }
+```
+
+```xml
+<dependency>
+    <groupId>io.github.now-start</groupId>
+    <artifactId>kr-admin-codes-sdk</artifactId>
+    <version>0.1.0</version>
+</dependency>
 ```
 
 Java 17 이상, 외부 라이브러리 의존성 없음.

@@ -2,8 +2,9 @@ name: Maven Central 배포
 
 # main에 gradle.properties의 version이 바뀐 커밋이 들어오면 돈다(수동 실행도 가능).
 # 버전이 -SNAPSHOT이거나 태그 v<version>이 이미 있으면 건너뛴다.
-# 배포가 성공한 뒤에만 태그와 Release를 만든다 → 실패하면 고쳐서 다시 머지하면 같은 버전으로 재시도된다.
-# Maven Central에 한 번 올라간 버전은 지우거나 덮어쓸 수 없다.
+# 배포가 성공한 뒤에만 태그와 Release를 만든다 → 배포가 실패하면 고쳐서 다시 머지하면 같은 버전으로 재시도된다.
+# Maven Central에 한 번 올라간 버전은 지우거나 덮어쓸 수 없다. 그래서 Release 만들기를 별도 job으로 두었다:
+# 배포는 됐는데 Release만 실패했다면 "Re-run failed jobs"로 Release job만 다시 돌리면 된다.
 on:
   push:
     branches: [main]
@@ -11,7 +12,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write # 태그·Release 만들기
+  contents: read
 
 concurrency:
   group: release
@@ -31,6 +32,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0 # 태그까지 받아야 이미 배포한 버전인지 안다
+          persist-credentials: false
       - name: 배포할 버전인지 확인
         id: version
         run: |
@@ -50,16 +52,17 @@ jobs:
             echo "release=true" >> "$GITHUB_OUTPUT"
           fi
 
+  # Gradle(외부 플러그인 포함)이 도는 job에는 쓰기 권한 토큰을 주지 않는다
   publish:
     needs: check
     if: needs.check.outputs.release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: maven-central
-    env:
-      VERSION: ${{ needs.check.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -77,9 +80,19 @@ jobs:
           ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: ./gradlew publishAndReleaseToMavenCentral --no-configuration-cache
 
-      - name: 태그와 Release 만들기 (jar 첨부, 릴리스 노트 자동 생성)
-        env:
-          GH_TOKEN: ${{ github.token }}
+  # 코드를 받거나 빌드하지 않고 gh만 쓴다. jar는 Maven Central에 있으므로 첨부하지 않는다
+  release:
+    needs: [check, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # 태그·Release 만들기
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - name: 태그와 Release 만들기 (릴리스 노트 자동 생성)
         run: |
-          gh release create "v$VERSION" model/build/libs/*.jar sdk/build/libs/*.jar \
-            --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "v$VERSION" --generate-notes \
+            --notes "Maven Central: \`io.github.now-start:kr-admin-codes-sdk:$VERSION\` (https://central.sonatype.com/artifact/io.github.now-start/kr-admin-codes-sdk/$VERSION)"

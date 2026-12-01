@@ -23,14 +23,15 @@ defaults:
 # 이 워크플로가 기본 토큰(GITHUB_TOKEN)으로 만든 PR·머지는 다른 워크플로를 깨우지 않는다.
 # 그래서 데이터 PR에는 CI가 돌지 않고, 머지해도 pages.yml이 저절로 돌지 않는다.
 # 빌드·테스트는 여기서 대신 돌리고, Pages 배포는 머지 뒤 직접 실행한다(workflow_dispatch는 이 제약의 예외).
+# Gradle(외부 플러그인·의존성)이 도는 단계에는 토큰을 주지 않는다: checkout에 자격 증명을 남기지 않고, GH_TOKEN은 gh를 쓰는 단계에만 준다.
 jobs:
   collect:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -73,6 +74,7 @@ jobs:
       - name: PR 만들고 자동 머지
         if: steps.diff.outputs.changed == 'true'
         env:
+          GH_TOKEN: ${{ github.token }}
           DATA_DATE: ${{ steps.diff.outputs.data_date }}
           BRANCH: ${{ steps.diff.outputs.branch }}
         run: |
@@ -86,6 +88,7 @@ jobs:
           git switch -c "$BRANCH"
           git add data/
           git commit -m "data: 행정동코드 갱신 (기준일 ${DATA_DATE})"
+          gh auth setup-git # git push가 GH_TOKEN을 쓰게 한다
           git push origin "$BRANCH"
 
           {
@@ -136,6 +139,8 @@ jobs:
 
       - name: 실패하면 이슈 남기기
         if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           title="행정동코드 수집 실패"
           run_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
@@ -150,4 +155,6 @@ jobs:
       # 매번 API로 다시 켜서 그 기간을 초기화한다.
       - name: 예약 워크플로 유지
         if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/collect.yml/enable"
