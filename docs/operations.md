@@ -145,10 +145,11 @@ PR 본문의 "자동 머지하지 않았습니다" 아래에 이유가 있습니
 
 | 상황 | 자동 | 할 일 |
 |---|---|---|
-| `gradle.properties` 버전을 올려 main에 머지 | 확인 → 서명해서 Central 배포 → 태그·Release | 없음 |
+| `gradle.properties` 버전을 올려 main에 머지 | 확인 → 서명해서 Central 배포 → 태그·Release(이름은 버전 그대로, 예: `0.1.0`) | 없음 |
 | `-SNAPSHOT` 버전 | 배포하지 않음 | 없음 |
 | 태그가 이미 있는 버전 | 건너뜀 | 없음 |
-| publish 실패(자격 증명·서명·네임스페이스) | 태그 없음 | 원인을 고쳐 머지하면 같은 버전으로 재시도 |
+| publish 실패(자격 증명·서명·네임스페이스) | 태그 없음 | 시크릿 문제면 시크릿을 고친 뒤 그 실행에서 Re-run failed jobs. 코드 문제면 고쳐 머지하면 같은 버전으로 재시도 |
+| 서명 단계의 "Could not read PGP secret key" | 태그 없음, Central에 올라가지 않음 | `SIGNING_KEY`와 `SIGNING_KEY_PASSWORD`가 서로 맞지 않음(비밀번호 오타, 공개키를 넣음, 줄바꿈 깨짐 모두 같은 메시지). 로컬에서 같은 키·비밀번호로 `:model:signMavenPublication`이 통과하는지 본 뒤 두 시크릿을 함께 다시 등록 |
 | publish 성공, release 실패 | Central에는 올라감 | 그 실행에서 Re-run failed jobs |
 | 다른 브랜치에서 수동 실행 | 배포하지 않음 | main에서 실행 |
 | 잘못된 버전을 배포함 | 지우거나 덮어쓸 수 없음 | 다음 버전으로 고쳐 배포 |
