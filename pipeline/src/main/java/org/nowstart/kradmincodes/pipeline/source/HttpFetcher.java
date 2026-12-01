@@ -52,7 +52,8 @@ public final class HttpFetcher {
         // HttpRequest.timeout은 응답 헤더까지만 걸린다. 본문을 느리게 보내도 멈추지 않도록 전체 시간에 상한을 둔다.
         CompletableFuture<byte[]> body = client
                 .sendAsync(request.build(), HttpResponse.BodyHandlers.ofInputStream())
-                .thenApply(response -> readBody(uri, response, maxBytes));
+                // thenApply는 헤더가 이미 왔으면 호출 스레드에서 바로 읽어 시간 제한을 우회하므로 다른 스레드에서 읽는다
+                .thenApplyAsync(response -> readBody(uri, response, maxBytes));
         try {
             return body.get(TOTAL_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {

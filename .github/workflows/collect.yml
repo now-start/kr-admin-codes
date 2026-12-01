@@ -15,6 +15,11 @@ concurrency:
   group: collect
   cancel-in-progress: false
 
+# shell을 지정해야 pipefail이 켜진다(지정하지 않으면 bash -e). 없으면 `./gradlew ... | tee`가 실패를 숨긴다
+defaults:
+  run:
+    shell: bash
+
 jobs:
   collect:
     runs-on: ubuntu-latest

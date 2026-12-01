@@ -110,7 +110,8 @@ final class HttpSource implements SnapshotSource {
         AtomicReference<InputStream> stream = new AtomicReference<>();
         CompletableFuture<HttpResponse<InputStream>> sent =
                 client.get().sendAsync(request, HttpResponse.BodyHandlers.ofInputStream());
-        CompletableFuture<Response> read = sent.thenApply(response -> {
+        // thenApply는 헤더가 이미 왔으면 호출 스레드에서 바로 본문을 읽어 아래 시간 제한을 우회한다 → 항상 다른 스레드에서 읽는다
+        CompletableFuture<Response> read = sent.thenApplyAsync(response -> {
             stream.set(response.body());
             return read(response);
         });
