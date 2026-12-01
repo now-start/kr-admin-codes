@@ -24,6 +24,8 @@ defaults:
 
 jobs:
   check:
+    # 수동 실행을 다른 브랜치에서 해도 main이 아니면 배포하지 않는다
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}

@@ -30,14 +30,17 @@ defaults:
 # 이 워크플로가 기본 토큰(GITHUB_TOKEN)으로 만든 PR·머지는 다른 워크플로를 깨우지 않는다.
 # 그래서 데이터 PR에는 CI가 돌지 않고, 머지해도 pages.yml이 저절로 돌지 않는다.
 # 빌드·테스트는 여기서 대신 돌리고, Pages 배포는 머지 뒤 직접 실행한다(workflow_dispatch는 이 제약의 예외).
-# Gradle(외부 플러그인·의존성)이 도는 단계에는 토큰을 주지 않는다: checkout에 자격 증명을 남기지 않고, GH_TOKEN은 gh를 쓰는 단계에만 준다.
+# ./gradlew(외부 플러그인·의존성) 프로세스에는 토큰을 주지 않는다: checkout에 자격 증명을 남기지 않고, GH_TOKEN은 gh를 쓰는 단계에만 준다.
+# (setup-gradle 액션 자체는 캐시 등에 기본 토큰을 받는다.)
 jobs:
   collect:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      # push로 시작해 대기열에서 기다린 실행도 최신 main을 기준으로 만든다(앞선 실행이 데이터 PR을 머지했을 수 있다)
       - uses: actions/checkout@v7
         with:
+          ref: main
           persist-credentials: false
       - uses: actions/setup-java@v6
         with:
@@ -53,6 +56,8 @@ jobs:
       # meta.tsv에는 데이터 파일 4개의 해시가 들어 있으므로, meta.tsv가 그대로면 데이터도 그대로다
       - name: 데이터가 바뀌었는지 확인
         id: diff
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           if git diff --quiet -- data/v1/meta.tsv; then
             echo "데이터 변경 없음"
@@ -62,11 +67,17 @@ jobs:
           data_date=$(awk -F'\t' '$1=="data_date"{print $2}' data/v1/meta.tsv)
           version=$(awk -F'\t' '$1=="version"{print substr($2,1,12)}' data/v1/meta.tsv)
           branch="data/${data_date}-${version}"
-          # 같은 데이터의 PR이 머지되지 않고 남아 있다(사람 확인 대기 또는 머지 실패). 매일 새로 만들지 않는다
           if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
-            echo "이미 같은 데이터의 PR 브랜치가 있습니다: $branch"
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-            exit 0
+            # 같은 데이터의 PR이 있으면(사람 확인 대기, 머지 실패, 사람이 닫음) 매일 새로 만들지 않는다
+            prs=$(gh pr list --head "$branch" --state all --json number --jq 'length')
+            if [ "$prs" != "0" ]; then
+              echo "이미 같은 데이터의 PR이 있습니다: $branch"
+              echo "changed=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            # 지난번에 푸시만 되고 PR을 못 만든 브랜치. 그대로 두면 이후 실행이 조용히 건너뛰므로 지우고 다시 만든다
+            echo "PR 없이 남은 브랜치를 지우고 다시 만듭니다: $branch"
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/heads/${branch}"
           fi
           {
             echo "changed=true"
@@ -127,22 +138,42 @@ jobs:
             grep -E '경고|WARNING|정보|INFO' pipeline.log | grep -v -E '^\s*at ' || true
             echo '```'
           } > pr-body.md
+
+          # 머지되지 않은 이전 데이터 PR은 낡았다(둘 다 data/v1 전체를 바꿔 충돌한다). 새 PR로 대체한다
+          for old in $(gh pr list --state open --json number,headRefName \
+              --jq '.[] | select(.headRefName | startswith("data/")) | .number'); do
+            gh pr close "$old" --delete-branch --comment "새 데이터 PR로 대체합니다 (기준일 ${DATA_DATE})"
+          done
           pr_url=$(gh pr create --base main --head "$BRANCH" \
             --title "data: 행정동코드 갱신 (기준일 ${DATA_DATE})" --body-file pr-body.md)
 
-          if [ -n "$new_unresolved" ]; then
+          # 부가 알림이라 실패해도 머지·배포를 막지 않는다(경고만 남긴다)
+          report_unresolved() {
+            [ -n "$new_unresolved" ] || return 0
             count=$(grep -c . <<< "$new_unresolved")
             gh issue create --title "미해결 변환 ${count}건 (기준일 ${DATA_DATE})" \
-              --body "자동으로 잇지 못한 말소 행정동이 새로 생겼습니다. ${pr_url} 본문의 '새 미해결 변환'을 보고 \`overrides/successions.tsv\`에 채워 주세요. 방법은 CONTRIBUTING.md에 있습니다."
-          fi
+              --body "자동으로 잇지 못한 말소 행정동이 새로 생겼습니다. ${pr_url} 본문의 '새 미해결 변환'을 보고 \`overrides/successions.tsv\`에 채워 주세요. 방법은 docs/operations.md에 있습니다." \
+              || echo "::warning::미해결 변환 이슈를 만들지 못했습니다"
+          }
 
           if [ -s review.txt ]; then
             echo "사람이 확인할 변화가 있어 자동 머지하지 않습니다: ${pr_url}"
+            report_unresolved
             exit 0
           fi
           # 레포 설정상 squash만 허용된다. 머지된 브랜치는 레포 설정(delete_branch_on_merge)으로 지워진다
           gh pr merge "$pr_url" --squash
           gh workflow run pages.yml --ref main
+          report_unresolved
+
+      # 실패 이슈 단계보다 앞에 둬서, 이 단계가 실패해도 아래에서 이슈가 남게 한다.
+      # 공개 레포의 예약 워크플로는 60일간 레포 활동이 없으면 자동으로 꺼진다(이전 수집기 kr-juso가 이렇게 멈춤).
+      # 매번 API로 다시 켜서 그 기간을 초기화한다.
+      - name: 예약 워크플로 유지
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/collect.yml/enable"
 
       - name: 실패하면 이슈 남기기
         if: failure()
@@ -157,11 +188,3 @@ jobs:
           else
             gh issue create --title "$title" --body "수집 워크플로가 실패했습니다. 로그를 확인하세요: ${run_url}"
           fi
-
-      # 공개 레포의 예약 워크플로는 60일간 레포 활동이 없으면 자동으로 꺼진다(이전 수집기 kr-juso가 이렇게 멈춤).
-      # 매번 API로 다시 켜서 그 기간을 초기화한다.
-      - name: 예약 워크플로 유지
-        if: always()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/collect.yml/enable"

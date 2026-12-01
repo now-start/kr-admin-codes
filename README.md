@@ -36,8 +36,8 @@ Java 17 이상, 외부 라이브러리 의존성 없음.
 ```java
 try (AdminCodes codes = AdminCodes.builder().build()) {
     codes.adminDong("1111051500");                           // 코드로 찾기 (말소된 코드 포함)
-    codes.convert("4211051000");                             // 오늘 기준 코드로: 강원도 춘천시 교동 → 강원특별자치도 춘천시 교동
-    codes.convert("4211051000", LocalDate.of(2023, 6, 10));  // 그날 기준 (그날은 옛 코드가 유효해서 자기 자신)
+    codes.convert("4211052000");                             // 오늘 기준 코드로: 강원도 춘천시 교동 → 강원특별자치도 춘천시 교동
+    codes.convert("4211052000", LocalDate.of(2023, 6, 10));  // 그날 기준 (그날은 옛 코드가 유효해서 자기 자신)
     codes.adminDongs();                                      // 오늘 유효한 행정동 전체
     codes.legalDongsOf("1111051500");                        // 그 행정동이 관할하는 법정동
     codes.adminDongsOf("1111010100");                        // 그 법정동을 관할하는 행정동
@@ -102,15 +102,18 @@ UTF-8, 탭 구분, 첫 줄 헤더. 날짜는 `YYYY-MM-DD`이고 비어 있으면
 
 | 설정 | 기본값 | 설명 |
 |---|---|---|
-| `autoRefresh(boolean)` | `true` | `false`면 외부 통신을 하지 않고 내장 데이터만 씀 |
-| `refreshInterval(Duration)` | 6시간 | 원격 확인 주기 |
-| `sources(List<URI>)` | Pages, jsDelivr | 순서대로 시도. 사내 미러로 바꿀 수 있음 |
-| `clock(Clock)` | Asia/Seoul | 날짜 없는 조회의 "오늘" |
+| `autoRefresh(boolean)` | `true` | `false`면 스스로 통신하지 않고 내장 데이터를 씀(`refreshNow()`를 부를 때만 통신) |
+| `refreshInterval(Duration)` | 6시간 | 원격 확인 주기. 1분보다 짧으면 거부 |
+| `sources(List<URI>)` | Pages, jsDelivr | 순서대로 시도. 사내 미러로 바꿀 수 있음(http·https, 호스트가 있고 쿼리 없는 디렉터리 주소) |
+| `clock(Clock)` | 시스템 시계 | 현재 시각. 날짜 없는 조회의 "오늘"은 시계의 시간대와 관계없이 한국 날짜 |
 
 - `refreshNow()`: 지금 원격을 확인합니다. 예외를 던지지 않고, 최대 약 3분 걸릴 수 있습니다.
 - `info()`: 쓰고 있는 스냅샷의 버전·기준일·출처·마지막 확인 시각입니다. 헬스 체크에 쓰세요.
 - 기본 설정에서는 `now-start.github.io`와 `cdn.jsdelivr.net`에 접속합니다.
 - 데이터 변경은 SDK 버전을 올리지 않아도 반영됩니다. SDK 코드 변경이나 `autoRefresh(false)` 환경은 새 버전이 필요합니다.
+- 원격 스냅샷은 파일별 sha256과 `version`이 `meta.tsv`와 맞을 때만 받습니다. 이것은 전송 중 손상을 막는 무결성 검사이고 서명이 아니므로, 사내 미러는 https로 두세요.
+- 지금 가진 것보다 기준일이 이르거나, 오늘보다 31일 넘게 미래인 원격 스냅샷은 받지 않습니다. 응답은 meta 64KB, 데이터 파일 32MB까지만 받습니다.
+- `AdminCodes`는 갱신 스레드를 가지므로 다 쓰면 `close()`하세요. 닫지 않으면 스레드와 스냅샷이 남습니다(데몬 스레드라 JVM 종료는 막지 않음).
 
 ## 한계
 
