@@ -1,6 +1,6 @@
 # Phase 1 원천 조사 결과
 
-조사일: 2026-11-27 · 대상 PRD: [kr-admin-codes.prd.md](../../.claude/PRPs/prds/kr-admin-codes.prd.md)
+조사일: 2026-11-27
 
 ## 결론 요약
 

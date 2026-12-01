@@ -13,3 +13,6 @@ work/
 
 # Claude Code 개인 설정
 .claude/settings.local.json
+
+# 개인 기획·작업 기록 (공개하지 않음)
+.claude/PRPs/
