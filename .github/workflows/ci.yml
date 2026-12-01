@@ -17,9 +17,7 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: |
-            17
-            21
+          java-version: "17"
       - uses: gradle/actions/setup-gradle@v6
       - name: 빌드·테스트·커버리지
         run: ./gradlew build
@@ -35,9 +33,7 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: |
-            17
-            21
+          java-version: "17"
       - uses: gradle/actions/setup-gradle@v6
       - name: 최신 게시글·첨부 확인 (zip은 받지 않음)
         run: ./gradlew :pipeline:run --args="check-source"

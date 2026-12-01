@@ -117,7 +117,7 @@ UTF-8, 탭 구분, 첫 줄 헤더. 날짜는 `YYYY-MM-DD`이고 비어 있으면
 
 ## 개발
 
-JDK 17과 21이 필요합니다(Gradle toolchain이 찾거나 내려받습니다).
+JDK 17이 필요합니다(Gradle toolchain이 찾거나 내려받습니다).
 
 ```bash
 ./gradlew build                                          # 빌드·테스트·커버리지(80%) 검사
@@ -128,7 +128,7 @@ JDK 17과 21이 필요합니다(Gradle toolchain이 찾거나 내려받습니다
 | 모듈 | 내용 |
 |---|---|
 | `model` | 공통 record (Java 17) |
-| `pipeline` | 수집·파싱·변환표 도출·검증·TSV 쓰기 CLI (Java 21) |
+| `pipeline` | 수집·파싱·변환표 도출·검증·TSV 쓰기 CLI (Java 17) |
 | `sdk` | 조회 SDK (Java 17, 외부 의존성 없음) |
 
 기여 방법은 [CONTRIBUTING.md](CONTRIBUTING.md), 보안 제보는 [SECURITY.md](SECURITY.md)를 보세요.

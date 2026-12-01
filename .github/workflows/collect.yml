@@ -31,9 +31,7 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: |
-            17
-            21
+          java-version: "17"
       - uses: gradle/actions/setup-gradle@v6
 
       # 검증 오류가 있으면 파이프라인이 종료 코드 1로 멈추고 data/v1을 쓰지 않는다 → 아래 실패 이슈로 이어진다
