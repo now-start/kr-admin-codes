@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.nowstart.kradmincodes.model.AdminDong;
 
 class RefreshTest {
 
@@ -40,6 +41,24 @@ class RefreshTest {
             assertThat(codes.adminDong("1111077000")).isPresent();
             assertThat(codes.info().origin()).isEqualTo("remote");
             assertThat(codes.info().dataDate()).isEqualTo(LocalDate.of(2026, 11, 20));
+        }
+    }
+
+    @Test
+    void acceptsSuccessionMethodAddedInNewerData() {
+        Map<String, byte[]> withNewMethod = AdminCodesQueryTest.sample()
+                .admin("1111076000", "서울특별시", "종로구", "옛동", "2008-11-01", "2026-11-01")
+                .admin("1111077000", "서울특별시", "종로구", "새동", "2026-11-01", "")
+                .succession("1111076000", "1111077000", "2026-11-01", "LEGAL_OVERLAP")
+                .dataDate("2026-11-20")
+                .files();
+
+        try (AdminCodes codes = create(new MapSource("remote", withNewMethod))) {
+            assertThat(codes.refreshNow()).isEqualTo(RefreshResult.UPDATED);
+
+            assertThat(codes.convert("1111076000", LocalDate.of(2026, 11, 20)))
+                    .extracting(AdminDong::code)
+                    .containsExactly("1111077000");
         }
     }
 

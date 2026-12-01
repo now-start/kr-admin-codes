@@ -36,8 +36,18 @@ final class SnapshotParser {
                 pool.text(c.get(0)), pool.text(c.get(1)), pool.validity(c.get(2), c.get(3))));
         List<Succession> successions = map(files, SnapshotFiles.SUCCESSION, SnapshotFiles.SUCCESSION_HEADER,
                 c -> new Succession(pool.text(c.get(0)), pool.text(c.get(1)), pool.date(c.get(2)),
-                        SuccessionMethod.valueOf(c.get(3))));
+                        method(c.get(3))));
         return new Snapshot(meta, admins, legals, links, successions);
+    }
+
+    /** 이 버전이 모르는 값은 {@link SuccessionMethod#OTHER}. 데이터에 새 방법이 추가돼도 갱신이 멈추지 않게 한다. */
+    private static SuccessionMethod method(String value) {
+        for (SuccessionMethod method : SuccessionMethod.values()) {
+            if (method != SuccessionMethod.OTHER && method.name().equals(value)) {
+                return method;
+            }
+        }
+        return SuccessionMethod.OTHER;
     }
 
     private static <T> List<T> map(
