@@ -1,0 +1,58 @@
+name: Maven Central 배포
+
+# GitHub에서 Release를 발행(published)하면 돈다. 초안(draft)은 무시한다.
+# 태그 vX.Y.Z가 곧 배포 버전이다. Maven Central에 한 번 올라간 버전은 지우거나 덮어쓸 수 없다.
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write # 만든 jar를 Release에 첨부
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: maven-central
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 태그에서 버전 꺼내기
+        id: version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "태그 형식이 vX.Y.Z(예: v0.1.0, v0.2.0-rc.1)가 아닙니다: $TAG"
+            exit 1
+          fi
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: 빌드·테스트
+        run: ./gradlew build -Pversion=${{ steps.version.outputs.version }}
+
+      - name: Maven Central에 서명해서 배포
+        env:
+          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.SIGNING_KEY }}
+          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: ./gradlew publishAndReleaseToMavenCentral -Pversion=${{ steps.version.outputs.version }} --no-configuration-cache
+
+      - name: jar를 Release에 첨부
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" model/build/libs/*.jar sdk/build/libs/*.jar --clobber

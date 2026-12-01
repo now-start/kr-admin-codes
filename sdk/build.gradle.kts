@@ -1,6 +1,41 @@
 plugins {
     `java-library`
     jacoco
+    alias(libs.plugins.vanniktech.publish)
+}
+
+mavenPublishing {
+    publishToMavenCentral()
+    // CI(release.yml)는 키를 주므로 서명한다. 로컬(publishToMavenLocal)은 키 없이도 확인할 수 있게 둔다
+    if (providers.gradleProperty("signingInMemoryKey").isPresent) {
+        signAllPublications()
+    }
+    coordinates(group.toString(), "kr-admin-codes-sdk", version.toString())
+    pom {
+        name = "kr-admin-codes SDK"
+        description = "대한민국 행정동·법정동 코드 조회·변환 SDK. 스냅샷을 내장하고 실행 중에 스스로 갱신한다. " +
+            "내장 데이터는 행정안전부 원천을 가공한 것으로 MIT가 아니다(NOTICE 참고)"
+        url = "https://github.com/now-start/kr-admin-codes"
+        licenses {
+            license {
+                name = "MIT License"
+                url = "https://opensource.org/licenses/MIT"
+                distribution = "repo"
+            }
+        }
+        developers {
+            developer {
+                id = "now-start"
+                name = "Seongho Mun"
+                url = "https://github.com/now-start"
+            }
+        }
+        scm {
+            url = "https://github.com/now-start/kr-admin-codes"
+            connection = "scm:git:https://github.com/now-start/kr-admin-codes.git"
+            developerConnection = "scm:git:ssh://git@github.com/now-start/kr-admin-codes.git"
+        }
+    }
 }
 
 java {

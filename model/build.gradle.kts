@@ -1,6 +1,40 @@
 plugins {
     `java-library`
     jacoco
+    alias(libs.plugins.vanniktech.publish)
+}
+
+mavenPublishing {
+    publishToMavenCentral()
+    // CI(release.yml)는 키를 주므로 서명한다. 로컬(publishToMavenLocal)은 키 없이도 확인할 수 있게 둔다
+    if (providers.gradleProperty("signingInMemoryKey").isPresent) {
+        signAllPublications()
+    }
+    coordinates(group.toString(), "kr-admin-codes-model", version.toString())
+    pom {
+        name = "kr-admin-codes model"
+        description = "대한민국 행정동·법정동 코드와 변경 이력 레코드 (kr-admin-codes SDK가 반환하는 타입)"
+        url = "https://github.com/now-start/kr-admin-codes"
+        licenses {
+            license {
+                name = "MIT License"
+                url = "https://opensource.org/licenses/MIT"
+                distribution = "repo"
+            }
+        }
+        developers {
+            developer {
+                id = "now-start"
+                name = "Seongho Mun"
+                url = "https://github.com/now-start"
+            }
+        }
+        scm {
+            url = "https://github.com/now-start/kr-admin-codes"
+            connection = "scm:git:https://github.com/now-start/kr-admin-codes.git"
+            developerConnection = "scm:git:ssh://git@github.com/now-start/kr-admin-codes.git"
+        }
+    }
 }
 
 java {

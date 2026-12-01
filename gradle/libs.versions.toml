@@ -2,6 +2,10 @@
 jsoup = "1.24.1"
 junit = "6.1.3"
 assertj = "3.27.7"
+vanniktech-publish = "0.37.0"
+
+[plugins]
+vanniktech-publish = { id = "com.vanniktech.maven.publish", version.ref = "vanniktech-publish" }
 
 [libraries]
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
