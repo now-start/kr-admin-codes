@@ -1,0 +1,30 @@
+name: 데이터 오류
+description: 코드·이름·유효기간·변환이 원천과 다를 때
+labels: [data]
+body:
+  - type: input
+    id: code
+    attributes:
+      label: 코드
+      description: 10자리 행정동 또는 법정동 코드
+      placeholder: "1111051500"
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 지금 데이터
+      description: 어떤 파일의 어떤 값이 틀렸는지 (예 admin-dong.tsv의 valid_to)
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 올바른 값
+    validations:
+      required: true
+  - type: input
+    id: evidence
+    attributes:
+      label: 근거
+      description: 행안부 게시글 주소, 변경내역 문서 이름 등
