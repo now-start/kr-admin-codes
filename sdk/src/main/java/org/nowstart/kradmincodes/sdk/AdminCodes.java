@@ -27,13 +27,16 @@ import org.nowstart.kradmincodes.model.LegalDong;
  *
  * <pre>{@code
  * try (var codes = AdminCodes.builder().build()) {
- *     List<AdminDong> now = codes.convert("4211051000");   // 강원도 춘천시 교동 → 강원특별자치도 춘천시 교동
+ *     List<AdminDong> now = codes.convert("4211052000");   // 강원도 춘천시 교동 → 강원특별자치도 춘천시 교동
  * }
  * }</pre>
  */
 public final class AdminCodes implements AutoCloseable {
 
     public static final Duration DEFAULT_REFRESH_INTERVAL = Duration.ofHours(6);
+
+    /** 갱신 주기의 하한. 원격(Pages·jsDelivr)을 지나치게 자주 두드리지 않게 한다. */
+    public static final Duration MIN_REFRESH_INTERVAL = Duration.ofMinutes(1);
 
     /** 순서대로 시도한다. GitHub Pages(Phase 3에서 배포), jsDelivr(레포 main 브랜치의 data/v1). */
     public static final List<URI> DEFAULT_SOURCES = List.of(
@@ -130,8 +133,9 @@ public final class AdminCodes implements AutoCloseable {
         refresher.close();
     }
 
+    /** 행정구역 날짜는 한국 날짜다. 시계의 시간대와 관계없이 한국 시간으로 오늘을 정한다. */
     private LocalDate today() {
-        return LocalDate.now(clock);
+        return LocalDate.ofInstant(clock.instant(), KOREA);
     }
 
     /** {@link AdminCodes} 설정. 한 번 만들고 버리는 용도라 가변이다. */
@@ -145,28 +149,30 @@ public final class AdminCodes implements AutoCloseable {
         private Builder() {
         }
 
-        /** 백그라운드 갱신 여부. 기본 true. 끄면 외부 통신을 하지 않는다({@link #refreshNow()}는 계속 쓸 수 있다). */
+        /** 백그라운드 갱신 여부. 기본 true. 끄면 스스로 외부와 통신하지 않는다({@link #refreshNow()}를 부르면 그때만 통신한다). */
         public Builder autoRefresh(boolean autoRefresh) {
             this.autoRefresh = autoRefresh;
             return this;
         }
 
+        /** 원격 확인 주기. 기본 6시간, 최소 {@link #MIN_REFRESH_INTERVAL}. */
         public Builder refreshInterval(Duration refreshInterval) {
             Objects.requireNonNull(refreshInterval, "refreshInterval");
-            if (refreshInterval.isNegative() || refreshInterval.isZero()) {
-                throw new IllegalArgumentException("refreshInterval은 양수여야 합니다: " + refreshInterval);
+            if (refreshInterval.compareTo(MIN_REFRESH_INTERVAL) < 0) {
+                throw new IllegalArgumentException(
+                        "refreshInterval은 " + MIN_REFRESH_INTERVAL + " 이상이어야 합니다: " + refreshInterval);
             }
             this.refreshInterval = refreshInterval;
             return this;
         }
 
-        /** 원격 스냅샷 주소 목록. 비우면 내장 스냅샷만 쓴다. */
+        /** 원격 스냅샷 주소 목록(http·https, 호스트가 있고 쿼리·프래그먼트 없는 디렉터리). 비우면 내장 스냅샷만 쓴다. 잘못된 주소는 build()에서 거부한다. */
         public Builder sources(List<URI> sources) {
             this.sources = List.copyOf(Objects.requireNonNull(sources, "sources"));
             return this;
         }
 
-        /** 날짜 없는 조회의 "오늘" 기준. 기본은 Asia/Seoul 시스템 시계. */
+        /** 현재 시각을 주는 시계. 날짜 없는 조회의 "오늘"은 시계의 시간대와 관계없이 한국 날짜로 정한다. */
         public Builder clock(Clock clock) {
             this.clock = Objects.requireNonNull(clock, "clock");
             return this;

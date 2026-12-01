@@ -94,3 +94,9 @@ tasks.jacocoTestCoverageVerification {
 tasks.check {
     dependsOn(tasks.jacocoTestCoverageVerification)
 }
+
+// jar만 받아 쓰는 사람도 라이선스와 데이터 출처·이용 조건을 볼 수 있게 넣는다. 모듈 이름은 공개 후 바꾸면 사용자의 requires가 깨진다
+tasks.jar {
+    from(rootProject.files("LICENSE", "NOTICE")) { into("META-INF") }
+    manifest { attributes("Automatic-Module-Name" to "org.nowstart.kradmincodes.sdk") }
+}

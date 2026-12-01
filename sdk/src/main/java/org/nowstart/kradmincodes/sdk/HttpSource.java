@@ -24,7 +24,10 @@ final class HttpSource implements SnapshotSource {
 
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration MAX_REQUEST_TIME = Duration.ofMinutes(2);
-    private static final int MAX_BYTES = 64 * 1024 * 1024;
+    /** meta.tsv는 수백 바이트라 크게 잡아도 이 정도면 충분하다. */
+    static final int MAX_META_BYTES = 64 * 1024;
+    /** 가장 큰 데이터 파일은 약 4MB. 몇 배 여유를 두되 악의적·오작동 미러가 메모리를 바닥내지 못하게 한다. */
+    static final int MAX_DATA_BYTES = 32 * 1024 * 1024;
     private static final String USER_AGENT = "kr-admin-codes-sdk";
     private static final int OK = 200;
     private static final int NOT_MODIFIED = 304;
@@ -83,7 +86,7 @@ final class HttpSource implements SnapshotSource {
         if (meta && etag != null) {
             request.header("If-None-Match", etag);
         }
-        Response response = send(request.build(), limit);
+        Response response = send(request.build(), limit, meta ? MAX_META_BYTES : MAX_DATA_BYTES);
         if (meta && response.status() == NOT_MODIFIED && cached != null) {
             return cached.clone();
         }
@@ -106,14 +109,14 @@ final class HttpSource implements SnapshotSource {
      * {@code HttpRequest.timeout}은 응답 헤더까지만 걸리므로 본문까지 포함한 전체 시간에 상한을 둔다. 시간이 넘으면 요청을 취소하고
      * 읽던 스트림을 닫아 연결과 스레드가 남지 않게 한다.
      */
-    private Response send(HttpRequest request, Duration limit) throws IOException {
+    private Response send(HttpRequest request, Duration limit, int maxBytes) throws IOException {
         AtomicReference<InputStream> stream = new AtomicReference<>();
         CompletableFuture<HttpResponse<InputStream>> sent =
                 client.get().sendAsync(request, HttpResponse.BodyHandlers.ofInputStream());
         // thenApply는 헤더가 이미 왔으면 호출 스레드에서 바로 본문을 읽어 아래 시간 제한을 우회한다 → 항상 다른 스레드에서 읽는다
         CompletableFuture<Response> read = sent.thenApplyAsync(response -> {
             stream.set(response.body());
-            return read(response);
+            return read(response, maxBytes);
         });
         try {
             return read.get(limit.toMillis(), TimeUnit.MILLISECONDS);
@@ -135,11 +138,11 @@ final class HttpSource implements SnapshotSource {
         }
     }
 
-    private static Response read(HttpResponse<InputStream> response) {
+    private static Response read(HttpResponse<InputStream> response, int maxBytes) {
         try (InputStream in = response.body()) {
-            byte[] body = in.readNBytes(MAX_BYTES + 1);
-            if (body.length > MAX_BYTES) {
-                throw new IOException(response.uri() + " 응답이 상한(" + MAX_BYTES + "바이트)을 넘습니다");
+            byte[] body = in.readNBytes(maxBytes + 1);
+            if (body.length > maxBytes) {
+                throw new IOException(response.uri() + " 응답이 상한(" + maxBytes + "바이트)을 넘습니다");
             }
             return new Response(response.statusCode(), response.headers().firstValue("ETag").orElse(null), body);
         } catch (IOException e) {
@@ -163,6 +166,9 @@ final class HttpSource implements SnapshotSource {
         String scheme = uri.getScheme();
         if (!"https".equals(scheme) && !"http".equals(scheme)) {
             throw new IllegalArgumentException("http(s) 주소만 쓸 수 있습니다: " + uri);
+        }
+        if (uri.isOpaque() || uri.getHost() == null || uri.getRawQuery() != null || uri.getRawFragment() != null) {
+            throw new IllegalArgumentException("호스트가 있고 쿼리·프래그먼트가 없는 디렉터리 주소여야 합니다: " + uri);
         }
         return uri.getPath().endsWith("/") ? uri : URI.create(uri + "/");
     }

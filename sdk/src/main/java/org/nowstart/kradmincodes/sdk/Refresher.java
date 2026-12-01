@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +28,8 @@ final class Refresher implements AutoCloseable {
 
     private static final System.Logger LOG = System.getLogger(Refresher.class.getName());
     private static final Duration MAX_INITIAL_DELAY = Duration.ofMinutes(1);
+    /** 원격 기준일이 오늘(한국)보다 이만큼 넘게 뒤면 잘못된 스냅샷으로 보고 받지 않는다. 시계가 조금 어긋나도 갱신되게 넉넉히 둔다. */
+    private static final long MAX_FUTURE_DAYS = 31;
     private static final Duration BUNDLED_LOAD_BUDGET = Duration.ofMinutes(1);
     private static final String THREAD_NAME = "kr-admin-codes-refresh";
 
@@ -104,8 +107,18 @@ final class Refresher implements AutoCloseable {
             thread.setDaemon(true);
             return thread;
         });
-        long initialDelay = Math.min(interval.toMillis(), MAX_INITIAL_DELAY.toMillis());
-        scheduler.scheduleWithFixedDelay(this::refreshQuietly, initialDelay, interval.toMillis(), TimeUnit.MILLISECONDS);
+        long period = saturatedMillis(interval);
+        long initialDelay = Math.min(period, MAX_INITIAL_DELAY.toMillis());
+        scheduler.scheduleWithFixedDelay(this::refreshQuietly, initialDelay, period, TimeUnit.MILLISECONDS);
+    }
+
+    /** 아주 긴 주기는 {@code toMillis()}가 넘치므로 최대값으로 자른다(사실상 다시 확인하지 않음). */
+    private static long saturatedMillis(Duration interval) {
+        try {
+            return interval.toMillis();
+        } catch (ArithmeticException e) {
+            return Long.MAX_VALUE;
+        }
     }
 
     /** 백그라운드 갱신을 멈춘다. 진행 중인 요청은 중단하고, 끝나기를 기다리지 않는다. 여러 번 불러도 된다. */
@@ -137,6 +150,11 @@ final class Refresher implements AutoCloseable {
         SnapshotMeta currentMeta = current().meta();
         if (meta.version().equals(currentMeta.version())) {
             return Outcome.UNCHANGED;
+        }
+        LocalDate latestAllowed = LocalDate.ofInstant(clock.instant(), AdminCodes.KOREA).plusDays(MAX_FUTURE_DAYS);
+        if (meta.dataDate().isAfter(latestAllowed)) {
+            // 받으면 이후 정상 스냅샷을 모두 '오래됨'으로 건너뛰게 되므로 받지 않는다
+            throw new SnapshotException("기준일이 미래입니다 (" + source.name() + ": " + meta.dataDate() + ")");
         }
         if (meta.dataDate().isBefore(currentMeta.dataDate())) {
             LOG.log(INFO, "지금보다 오래된 스냅샷이라 건너뜁니다 (" + source.name() + ": " + meta.dataDate()

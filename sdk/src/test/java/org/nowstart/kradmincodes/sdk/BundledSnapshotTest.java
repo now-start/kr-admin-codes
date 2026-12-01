@@ -23,4 +23,15 @@ class BundledSnapshotTest {
             assertThat(codes.legalDongsOf("1111051500", LocalDate.of(2024, 1, 1))).isNotEmpty();
         }
     }
+
+    @Test
+    void readmeExamplesHoldForBundledSnapshot() {
+        try (AdminCodes codes = AdminCodes.builder().autoRefresh(false).build()) {
+            // README·Javadoc 예시: 강원도 춘천시 교동 → 강원특별자치도 춘천시 교동
+            assertThat(codesOf(codes.convert("4211052000", LocalDate.of(2024, 1, 1)))).containsExactly("5111052000");
+            // 그날은 옛 코드가 유효해서 자기 자신
+            assertThat(codesOf(codes.convert("4211052000", LocalDate.of(2023, 6, 10)))).containsExactly("4211052000");
+            assertThat(codes.adminDong("1111051500")).isPresent();
+        }
+    }
 }

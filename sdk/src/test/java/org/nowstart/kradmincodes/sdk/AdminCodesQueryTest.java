@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.AfterEach;
@@ -57,6 +58,16 @@ class AdminCodesQueryTest {
                 .succession("1111088000", "1111088100", "2010-01-01", "MANUAL")
                 .succession("1111088100", "1111088000", "2010-01-01", "MANUAL")
                 .succession("1123053600", "1123053700", "2025-07-01", "MANUAL");
+    }
+
+    @Test
+    void todayIsKoreanDateEvenWhenClockUsesAnotherZone() {
+        // UTC 2023-06-10 16:00 = 한국 2023-06-11 01:00 → 강원특별자치도 코드로 바뀐 날
+        Clock utc = Clock.fixed(Instant.parse("2023-06-10T16:00:00Z"), ZoneOffset.UTC);
+        try (AdminCodes inUtc = AdminCodes.create(new MapSource("test", sample().files()), List.of(), utc, false,
+                Duration.ofHours(6))) {
+            assertThat(inUtc.convert("4211051000")).extracting(AdminDong::code).containsExactly("5111051000");
+        }
     }
 
     @Test

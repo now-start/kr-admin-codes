@@ -4,7 +4,9 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
@@ -15,6 +17,8 @@ import org.nowstart.kradmincodes.model.AdminDong;
 class RefreshTest {
 
     private static final Duration INTERVAL = Duration.ofHours(6);
+    /** 테스트 스냅샷 기준일(2026-11-11, 2026-11-20) 무렵. 미래 기준일 거부가 이 시각을 기준으로 판단한다. */
+    private static final Clock NOW = Clock.fixed(Instant.parse("2026-11-25T03:00:00Z"), AdminCodes.KOREA);
 
     private final Map<String, byte[]> base = AdminCodesQueryTest.sample().files();
     private final Map<String, byte[]> newer = AdminCodesQueryTest.sample()
@@ -27,7 +31,7 @@ class RefreshTest {
         try (AdminCodes codes = create(new MapSource("remote", base))) {
             assertThat(codes.refreshNow()).isEqualTo(RefreshResult.UNCHANGED);
             assertThat(codes.info().origin()).isEqualTo("bundled-test");
-            assertThat(codes.info().lastCheckedAt()).isEqualTo(AdminCodesQueryTest.FIXED.instant());
+            assertThat(codes.info().lastCheckedAt()).isEqualTo(NOW.instant());
         }
     }
 
@@ -60,6 +64,26 @@ class RefreshTest {
                     .extracting(AdminDong::code)
                     .containsExactly("1111077000");
         }
+    }
+
+    @Test
+    void rejectsSnapshotDatedFarInFuture() {
+        // 기준일이 먼 미래인 스냅샷을 받으면 이후 정상 스냅샷을 모두 '오래됨'으로 건너뛰게 되므로 받지 않는다
+        Map<String, byte[]> future = AdminCodesQueryTest.sample()
+                .admin("1111077000", "서울특별시", "종로구", "새동", "2026-11-01", "")
+                .dataDate("2099-01-01")
+                .files();
+
+        try (AdminCodes codes = create(new MapSource("remote", future))) {
+            assertThat(codes.refreshNow()).isEqualTo(RefreshResult.FAILED);
+            assertThat(codes.info().dataDate()).isEqualTo(LocalDate.of(2026, 11, 11));
+        }
+    }
+
+    @Test
+    void rejectsRefreshIntervalShorterThanOneMinute() {
+        assertThatThrownBy(() -> AdminCodes.builder().refreshInterval(Duration.ofSeconds(30)))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -116,7 +140,7 @@ class RefreshTest {
 
         try (AdminCodes codes = AdminCodes.create(new MapSource("bundled-test", newer),
                 List.of(new MapSource("stale-cdn", base), new MapSource("pages", newest)),
-                AdminCodesQueryTest.FIXED, false, INTERVAL)) {
+                NOW, false, INTERVAL)) {
             assertThat(codes.refreshNow()).isEqualTo(RefreshResult.UPDATED);
             assertThat(codes.info().origin()).isEqualTo("pages");
         }
@@ -125,7 +149,7 @@ class RefreshTest {
     @Test
     void neverDowngradesWhenOnlyAnOlderRemoteAnswers() {
         try (AdminCodes codes = AdminCodes.create(new MapSource("bundled-test", newer),
-                List.of(new MapSource("stale-cdn", base)), AdminCodesQueryTest.FIXED, false, INTERVAL)) {
+                List.of(new MapSource("stale-cdn", base)), NOW, false, INTERVAL)) {
             assertThat(codes.refreshNow()).isEqualTo(RefreshResult.UNCHANGED);
             assertThat(codes.adminDong("1111077000")).isPresent();
             assertThat(codes.info().origin()).isEqualTo("bundled-test");
@@ -150,7 +174,7 @@ class RefreshTest {
         tampered.put(SnapshotFiles.LINK, newer.get(SnapshotFiles.ADMIN));
 
         assertThatThrownBy(() -> AdminCodes.create(
-                new MapSource("bundled-test", tampered), List.of(), AdminCodesQueryTest.FIXED, false, INTERVAL))
+                new MapSource("bundled-test", tampered), List.of(), NOW, false, INTERVAL))
                 .isInstanceOf(SnapshotException.class)
                 .hasMessageContaining("sha256");
     }
@@ -161,7 +185,7 @@ class RefreshTest {
         missing.remove(SnapshotFiles.SUCCESSION);
 
         assertThatThrownBy(() -> AdminCodes.create(
-                new MapSource("bundled-test", missing), List.of(), AdminCodesQueryTest.FIXED, false, INTERVAL))
+                new MapSource("bundled-test", missing), List.of(), NOW, false, INTERVAL))
                 .isInstanceOf(SnapshotException.class)
                 .hasMessageContaining(SnapshotFiles.SUCCESSION);
     }
@@ -170,7 +194,7 @@ class RefreshTest {
     void backgroundRefreshPicksUpNewVersion() throws InterruptedException {
         var remote = new MapSource("remote", newer);
         try (AdminCodes codes = AdminCodes.create(new MapSource("bundled-test", base), List.of(remote),
-                AdminCodesQueryTest.FIXED, true, Duration.ofMillis(20))) {
+                NOW, true, Duration.ofMillis(20))) {
             long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
             while (!"remote".equals(codes.info().origin()) && System.nanoTime() < deadline) {
                 Thread.sleep(10);
@@ -182,6 +206,6 @@ class RefreshTest {
 
     private AdminCodes create(SnapshotSource... remotes) {
         return AdminCodes.create(new MapSource("bundled-test", base), List.of(remotes),
-                AdminCodesQueryTest.FIXED, false, INTERVAL);
+                NOW, false, INTERVAL);
     }
 }

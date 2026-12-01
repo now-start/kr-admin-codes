@@ -133,6 +133,25 @@ class HttpSourceTest {
     }
 
     @Test
+    void rejectsBaseWithoutHostOrWithQueryOrFragment() {
+        for (String uri : List.of("https:///v1/", "https://example.com/v1/?x=1", "https://example.com/v1/#a", "https:v1")) {
+            assertThatThrownBy(() -> new HttpSource(URI.create(uri), () -> CLIENT))
+                    .as(uri)
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    @Test
+    void rejectsOversizedMeta() {
+        served.put(SnapshotFiles.META, new byte[HttpSource.MAX_META_BYTES + 1]);
+        var source = new HttpSource(base(PREFIX), () -> CLIENT);
+
+        assertThatThrownBy(() -> source.fetch(SnapshotFiles.META, TIMEOUT))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("상한");
+    }
+
+    @Test
     void rejectsNonHttpScheme() {
         assertThatThrownBy(() -> new HttpSource(URI.create("file:///tmp/"), () -> CLIENT))
                 .isInstanceOf(IllegalArgumentException.class);
