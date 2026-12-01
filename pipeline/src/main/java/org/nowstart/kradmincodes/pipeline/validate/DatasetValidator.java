@@ -136,9 +136,7 @@ public final class DatasetValidator {
                         + (row == null ? "없음" : row.validity()));
             }
         }
-        Set<String> pairs = current.successions().stream()
-                .map(s -> s.fromCode() + "→" + s.toCode())
-                .collect(toSet());
+        Set<String> pairs = pairsOf(current);
         for (ExpectedSuccession expected : knownCases.successions()) {
             String pair = expected.fromCode() + "→" + expected.toCode();
             if (!pairs.contains(pair)) {
@@ -173,11 +171,8 @@ public final class DatasetValidator {
 
     /** overrides 파일이 바뀌거나 빠져서 수동 변환이 사라지는 일을 막는다. 의도한 정정이면 이전 줄을 먼저 지운다. */
     private static void checkNoSuccessionLost(Dataset current, Dataset previous, Issues issues) {
-        Set<String> currentPairs = current.successions().stream()
-                .map(s -> s.fromCode() + "→" + s.toCode())
-                .collect(toSet());
-        List<String> lost = previous.successions().stream()
-                .map(s -> s.fromCode() + "→" + s.toCode())
+        Set<String> currentPairs = pairsOf(current);
+        List<String> lost = pairsOf(previous).stream()
                 .filter(pair -> !currentPairs.contains(pair))
                 .sorted()
                 .toList();
@@ -185,6 +180,10 @@ public final class DatasetValidator {
             issues.errors.add("이전 데이터에 있던 변환이 사라졌습니다 " + lost.size() + "건, 예: " + examples(lost)
                     + " (의도한 정정이면 data/v1/succession.tsv에서 해당 줄을 먼저 지우세요)");
         }
+    }
+
+    private static Set<String> pairsOf(Dataset dataset) {
+        return dataset.successions().stream().map(s -> s.fromCode() + "→" + s.toCode()).collect(toSet());
     }
 
     private static <T> long countEmpty(List<T> rows, Function<T, Validity> validity) {

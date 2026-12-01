@@ -12,6 +12,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
@@ -64,7 +65,7 @@ final class Snapshot {
         return linksByAdmin.getOrDefault(adminCode, List.of()).stream()
                 .filter(link -> link.validity().isValidOn(date))
                 .map(link -> legalByCode.get(link.legalCode()))
-                .filter(java.util.Objects::nonNull)
+                .filter(Objects::nonNull)
                 .distinct()
                 .sorted(comparing(LegalDong::code))
                 .toList();
@@ -74,7 +75,7 @@ final class Snapshot {
         return linksByLegal.getOrDefault(legalCode, List.of()).stream()
                 .filter(link -> link.validity().isValidOn(date))
                 .map(link -> adminByCode.get(link.adminCode()))
-                .filter(java.util.Objects::nonNull)
+                .filter(Objects::nonNull)
                 .distinct()
                 .sorted(comparing(AdminDong::code))
                 .toList();

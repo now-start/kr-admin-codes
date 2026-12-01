@@ -177,7 +177,7 @@ public final class PipelineApp {
     private record Obtained(byte[] zip, SourceRelease release) {
     }
 
-    private record BuildOptions(Path archive, boolean fromMois, Path out, Path overrides) {
+    private record BuildOptions(Path archive, Path out, Path overrides) {
 
         static BuildOptions parse(List<String> args) {
             Path archive = null;
@@ -197,7 +197,7 @@ public final class PipelineApp {
             if ((archive != null) == fromMois) {
                 throw new PipelineException("--archive와 --from-mois 중 하나만 지정하세요\n" + USAGE);
             }
-            return new BuildOptions(archive, fromMois, out, overrides);
+            return new BuildOptions(archive, out, overrides);
         }
 
         private static String value(List<String> args, int index, String option) {

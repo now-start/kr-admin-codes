@@ -48,8 +48,7 @@ final class Refresher implements AutoCloseable {
     static Refresher start(SnapshotSource bundled, List<SnapshotSource> remotes, Clock clock) {
         try {
             long deadline = System.nanoTime() + BUNDLED_LOAD_BUDGET.toNanos();
-            SnapshotMeta meta = SnapshotMeta.parse(SnapshotFiles.utf8(
-                    SnapshotFiles.META, bundled.fetch(SnapshotFiles.META, remaining(deadline))));
+            SnapshotMeta meta = fetchMeta(bundled, deadline);
             Snapshot snapshot = load(bundled, meta, deadline);
             return new Refresher(remotes, clock, new Loaded(snapshot, bundled.name(), clock.instant()));
         } catch (IOException e) {
@@ -134,8 +133,7 @@ final class Refresher implements AutoCloseable {
     }
 
     private Outcome refreshFrom(SnapshotSource source, long deadline) throws IOException {
-        SnapshotMeta meta = SnapshotMeta.parse(SnapshotFiles.utf8(
-                SnapshotFiles.META, source.fetch(SnapshotFiles.META, remaining(deadline))));
+        SnapshotMeta meta = fetchMeta(source, deadline);
         SnapshotMeta currentMeta = current().meta();
         if (meta.version().equals(currentMeta.version())) {
             return Outcome.UNCHANGED;
@@ -152,6 +150,11 @@ final class Refresher implements AutoCloseable {
         current.set(new Loaded(snapshot, source.name(), clock.instant()));
         LOG.log(INFO, "스냅샷을 갱신했습니다: 기준일 " + meta.dataDate() + ", " + source.name());
         return Outcome.UPDATED;
+    }
+
+    private static SnapshotMeta fetchMeta(SnapshotSource source, long deadline) throws IOException {
+        return SnapshotMeta.parse(SnapshotFiles.utf8(
+                SnapshotFiles.META, source.fetch(SnapshotFiles.META, remaining(deadline))));
     }
 
     private static Snapshot load(SnapshotSource source, SnapshotMeta meta, long deadline) throws IOException {

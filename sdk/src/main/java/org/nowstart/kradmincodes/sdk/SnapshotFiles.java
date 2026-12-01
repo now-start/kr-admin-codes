@@ -7,10 +7,10 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * 스냅샷 계약: 파일 이름, 헤더, TSV 읽기, 해시. 파이프라인의 {@code DatasetLayout}과 같은 내용이어야 한다(SDK는 파이프라인에
@@ -57,10 +57,6 @@ final class SnapshotFiles {
         return rows;
     }
 
-    static LocalDate date(String value) {
-        return value.isEmpty() ? null : LocalDate.parse(value);
-    }
-
     /** 잘못된 바이트를 U+FFFD로 바꾸지 않고 거부한다. */
     static String utf8(String file, byte[] bytes) {
         try {
@@ -83,7 +79,7 @@ final class SnapshotFiles {
     }
 
     /** {@code "이름:sha256\n"}을 파일 이름 순으로 이은 문자열의 sha256. 파이프라인이 meta.tsv의 version을 만드는 방식과 같다. */
-    static String version(List<String> sortedFiles, java.util.function.Function<String, String> hashOf) {
+    static String version(List<String> sortedFiles, Function<String, String> hashOf) {
         var input = new ByteArrayOutputStream();
         for (String file : sortedFiles) {
             input.writeBytes((file + ":" + hashOf.apply(file) + "\n").getBytes(StandardCharsets.UTF_8));
