@@ -20,16 +20,16 @@ import org.nowstart.kradmincodes.pipeline.validate.KnownCases.ExpectedSuccession
 import org.nowstart.kradmincodes.pipeline.validate.KnownCases.ExpectedValidity;
 
 /**
- * 쓰기 전에 데이터를 검사한다. 오류는 원천이 깨졌거나 파싱이 틀렸다는 신호라 쓰지 않고 멈춘다. 경고는 데이터에 원래 있는 품질 문제나
- * 사람이 확인할 변화라서 PR에 남긴다.
+ * 쓰기 전에 데이터를 검사한다. 오류는 원천이 깨졌거나 파싱이 틀렸다는 신호라 쓰지 않고 멈춘다. 경고는 데이터에 원래 있는 품질 문제라
+ * 기록만 한다. 검토 항목은 원천이 맞더라도 변화가 커서 사람이 확인할 것이라, 갱신 PR을 자동으로 머지하지 않게 한다.
  */
 public final class DatasetValidator {
 
     /** 정확도를 보장하는 범위의 시작. 이전 데이터의 품질 문제는 경고로만 남긴다. */
     public static final LocalDate GUARANTEED_FROM = LocalDate.of(2023, 1, 1);
 
-    /** 유효 행정동 수가 이 비율보다 크게 바뀌면 경고한다. */
-    static final double ACTIVE_CHANGE_WARNING_RATIO = 0.10;
+    /** 유효 행정동 수가 이 비율보다 크게 바뀌면 사람이 확인한다. */
+    static final double ACTIVE_CHANGE_REVIEW_RATIO = 0.10;
 
     private static final int EXAMPLE_LIMIT = 5;
 
@@ -154,8 +154,8 @@ public final class DatasetValidator {
         checkNoSuccessionLost(current, previous, issues);
         long before = countActive(previous.adminDongs(), asOf);
         long after = countActive(current.adminDongs(), asOf);
-        if (before > 0 && Math.abs(after - before) > before * ACTIVE_CHANGE_WARNING_RATIO) {
-            issues.warnings.add(asOf + " 기준 유효 행정동 수가 크게 바뀌었습니다: " + before + " → " + after);
+        if (before > 0 && Math.abs(after - before) > before * ACTIVE_CHANGE_REVIEW_RATIO) {
+            issues.reviews.add(asOf + " 기준 유효 행정동 수가 크게 바뀌었습니다: " + before + " → " + after);
         }
     }
 
@@ -202,9 +202,10 @@ public final class DatasetValidator {
     private static final class Issues {
         private final List<String> errors = new ArrayList<>();
         private final List<String> warnings = new ArrayList<>();
+        private final List<String> reviews = new ArrayList<>();
 
         ValidationReport toReport() {
-            return new ValidationReport(errors, warnings);
+            return new ValidationReport(errors, warnings, reviews);
         }
     }
 }

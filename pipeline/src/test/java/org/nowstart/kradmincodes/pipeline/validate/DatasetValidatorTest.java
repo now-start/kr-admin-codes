@@ -30,6 +30,7 @@ class DatasetValidatorTest {
 
         assertThat(report.errors()).isEmpty();
         assertThat(report.warnings()).isEmpty();
+        assertThat(report.reviews()).isEmpty();
         assertThat(report.hasErrors()).isFalse();
     }
 
@@ -146,7 +147,7 @@ class DatasetValidatorTest {
     }
 
     @Test
-    void largeChangeInActiveAdminCountIsWarning() {
+    void largeChangeInActiveAdminCountNeedsReview() {
         List<AdminDong> many = new ArrayList<>();
         for (int i = 0; i < 10; i++) {
             many.add(admin("11110" + (510 + i) + "00", "서울특별시", "종로구", "동" + i, "2008-11-01", null));
@@ -160,7 +161,25 @@ class DatasetValidatorTest {
         ValidationReport report = validator.validate(current, previous, AS_OF);
 
         assertThat(report.errors()).isEmpty();
-        assertThat(report.warnings()).singleElement().asString().contains("10 → 8");
+        assertThat(report.warnings()).isEmpty();
+        assertThat(report.reviews()).singleElement().asString().contains("10 → 8");
+    }
+
+    @Test
+    void smallChangeInActiveAdminCountNeedsNoReview() {
+        List<AdminDong> many = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            many.add(admin("11110" + (510 + i) + "00", "서울특별시", "종로구", "동" + i, "2008-11-01", null));
+        }
+        Dataset previous = new Dataset(many, List.of(), List.of(), List.of(), List.of());
+        List<AdminDong> oneAbolished = new ArrayList<>(many.subList(0, 9));
+        oneAbolished.add(admin("1111051900", "서울특별시", "종로구", "동9", "2008-11-01", "2026-01-01"));
+        Dataset current = new Dataset(oneAbolished, List.of(), List.of(), List.of(), List.of());
+
+        ValidationReport report = validator.validate(current, previous, AS_OF);
+
+        assertThat(report.errors()).isEmpty();
+        assertThat(report.reviews()).isEmpty();
     }
 
     private static Dataset clean() {

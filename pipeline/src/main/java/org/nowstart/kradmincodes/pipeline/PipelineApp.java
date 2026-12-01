@@ -5,6 +5,7 @@ import static java.lang.System.Logger.Level.INFO;
 import static java.lang.System.Logger.Level.WARNING;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -40,7 +41,8 @@ public final class PipelineApp {
     private static final String USAGE = """
             사용법:
               check-source                                        최신 게시글과 첨부만 확인 (zip은 받지 않음)
-              build (--archive <zip> | --from-mois) [--out <dir>] [--overrides <tsv>]
+              build (--archive <zip> | --from-mois) [--out <dir>] [--overrides <tsv>] [--review-file <path>]
+                --review-file: 사람이 확인할 변화를 한 줄씩 쓴다(없으면 빈 파일). 수집 워크플로가 자동 머지 여부를 정한다
             """;
 
     private static final System.Logger LOG = System.getLogger(PipelineApp.class.getName());
@@ -86,12 +88,16 @@ public final class PipelineApp {
 
         ValidationReport report = validate(dataset, options.out(), archive.dataDate());
         report.warnings().forEach(warning -> LOG.log(WARNING, warning));
+        report.reviews().forEach(review -> LOG.log(WARNING, "검토 필요: " + review));
         if (report.hasErrors()) {
             report.errors().forEach(error -> LOG.log(ERROR, error));
             LOG.log(ERROR, "검증 오류 " + report.errors().size() + "건: " + options.out() + "에 쓰지 않았습니다");
             return 1;
         }
         TsvWriter.write(options.out(), dataset, source);
+        if (options.reviewFile() != null) {
+            writeLines(options.reviewFile(), report.reviews());
+        }
         LOG.log(INFO, summary(dataset, source, options.out()));
         return 0;
     }
@@ -104,6 +110,14 @@ public final class PipelineApp {
         SourceRelease release = client.findLatestRelease();
         LOG.log(INFO, "원천: " + describe(release));
         return new Obtained(client.download(release), release);
+    }
+
+    private static void writeLines(Path path, List<String> lines) {
+        try {
+            Files.write(path, lines, StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new PipelineException(path + "에 쓸 수 없습니다", e);
+        }
     }
 
     private static byte[] readArchive(Path path) {
@@ -177,13 +191,15 @@ public final class PipelineApp {
     private record Obtained(byte[] zip, SourceRelease release) {
     }
 
-    private record BuildOptions(Path archive, Path out, Path overrides) {
+    /** {@code reviewFile}은 지정하지 않으면 null. */
+    private record BuildOptions(Path archive, Path out, Path overrides, Path reviewFile) {
 
         static BuildOptions parse(List<String> args) {
             Path archive = null;
             boolean fromMois = false;
             Path out = DEFAULT_OUT;
             Path overrides = DEFAULT_OVERRIDES;
+            Path reviewFile = null;
             for (int i = 0; i < args.size(); i++) {
                 String option = args.get(i);
                 switch (option) {
@@ -191,13 +207,14 @@ public final class PipelineApp {
                     case "--from-mois" -> fromMois = true;
                     case "--out" -> out = Path.of(value(args, ++i, option));
                     case "--overrides" -> overrides = Path.of(value(args, ++i, option));
+                    case "--review-file" -> reviewFile = Path.of(value(args, ++i, option));
                     default -> throw new PipelineException("알 수 없는 옵션: " + option + "\n" + USAGE);
                 }
             }
             if ((archive != null) == fromMois) {
                 throw new PipelineException("--archive와 --from-mois 중 하나만 지정하세요\n" + USAGE);
             }
-            return new BuildOptions(archive, out, overrides);
+            return new BuildOptions(archive, out, overrides, reviewFile);
         }
 
         private static String value(List<String> args, int index, String option) {

@@ -4,7 +4,7 @@ import java.time.LocalDate;
 import java.util.Objects;
 
 /**
- * 데이터를 만든 원천의 출처 정보. {@code data/v1/source.tsv}로 남겨서 PR 리뷰 때 어느 게시글·파일에서 왔는지 확인한다.
+ * 데이터를 만든 원천의 출처 정보. {@code data/v1/source.tsv}로 남겨서 어느 게시글·파일에서 왔는지 확인할 수 있게 한다.
  *
  * @param dataDate zip 파일 이름의 기준일
  * @param archiveSha256 원천 zip의 SHA-256 (16진수)
